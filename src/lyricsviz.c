@@ -23,12 +23,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "artwork.h"
+#include "cover.h"
 #include "lyrics.h"
 #include "render.h"
 
-#define FRAME_WIDTH 1280
-#define FRAME_HEIGHT 720
-#define FRAME_INTERVAL 33333
+#define DESIGN_WIDTH 1280
+#define DESIGN_HEIGHT 720
+#define RENDER_SCALE 2
+#define FRAME_WIDTH (DESIGN_WIDTH * RENDER_SCALE)
+#define FRAME_HEIGHT (DESIGN_HEIGHT * RENDER_SCALE)
+#define FRAME_INTERVAL 66666
 
 typedef struct filter_sys_t
 {
@@ -36,6 +41,11 @@ typedef struct filter_sys_t
     video_format_t format;
     playlist_t *playlist;
     char *uri;
+    char *title;
+    char *artist;
+    char *album;
+    CGImageRef cover;
+    CGImageRef background;
     lyric_doc_t lyrics;
     int lyric_status;
     double position;
@@ -117,6 +127,58 @@ static const char *StatusMessage(const filter_sys_t *sys, bool has_media)
     }
 }
 
+static char *TakeMeta(input_item_t *item, vlc_meta_type_t type)
+{
+    char *value = input_item_GetMeta(item, type);
+    if (value != NULL && value[0] == '\0')
+    {
+        free(value);
+        value = NULL;
+    }
+    return value;
+}
+
+static void LoadTrackInfo(filter_sys_t *sys)
+{
+    input_thread_t *input = playlist_CurrentInput(sys->playlist);
+    if (input == NULL)
+        return;
+    input_item_t *item = input_GetItem(input);
+    if (item == NULL)
+    {
+        vlc_object_release(input);
+        return;
+    }
+    char *title = TakeMeta(item, vlc_meta_Title);
+    if (title == NULL)
+        title = input_item_GetTitleFbName(item);
+    char *artist = TakeMeta(item, vlc_meta_Artist);
+    char *album = TakeMeta(item, vlc_meta_Album);
+    vlc_object_release(input);
+    free(sys->title);
+    free(sys->artist);
+    free(sys->album);
+    sys->title = title;
+    sys->artist = artist;
+    sys->album = album;
+}
+
+static void ClearTrackVisuals(filter_sys_t *sys)
+{
+    if (sys->cover != NULL)
+        CGImageRelease(sys->cover);
+    if (sys->background != NULL)
+        CGImageRelease(sys->background);
+    sys->cover = NULL;
+    sys->background = NULL;
+    free(sys->title);
+    free(sys->artist);
+    free(sys->album);
+    sys->title = NULL;
+    sys->artist = NULL;
+    sys->album = NULL;
+}
+
 static void LoadLyrics(filter_t *filter, filter_sys_t *sys, const char *uri)
 {
     if (sys->uri != NULL && strcmp(sys->uri, uri) == 0)
@@ -127,6 +189,8 @@ static void LoadLyrics(filter_t *filter, filter_sys_t *sys, const char *uri)
     sys->lyric_status = 0;
     sys->last_logged_index = -2;
     sys->last_frame = 0;
+    ClearTrackVisuals(sys);
+    LoadTrackInfo(sys);
 
     char *path = vlc_uri2path(uri);
     if (path == NULL)
@@ -142,6 +206,13 @@ static void LoadLyrics(filter_t *filter, filter_sys_t *sys, const char *uri)
     else
         msg_Warn(filter, "Lyrics: load result %d for %s",
                  sys->lyric_status, path);
+    artwork_t artwork = { 0 };
+    if (artwork_load(path, &artwork) == 0)
+    {
+        CoverImagesCreate(artwork.data, artwork.size,
+                          &sys->cover, &sys->background);
+        artwork_clear(&artwork);
+    }
     free(path);
 }
 
@@ -189,6 +260,7 @@ static void DrawFrame(filter_t *filter, filter_sys_t *sys)
         lyric_doc_clear(&sys->lyrics);
         sys->lyric_status = 0;
         sys->last_logged_index = -2;
+        ClearTrackVisuals(sys);
     }
 
     sys->position = position;
@@ -202,7 +274,6 @@ static void DrawFrame(filter_t *filter, filter_sys_t *sys)
                  position, index);
         sys->last_logged_index = index;
     }
-
     picture_t *picture = vout_GetPicture(sys->vout);
     if (picture == NULL)
         return;
@@ -219,8 +290,13 @@ static void DrawFrame(filter_t *filter, filter_sys_t *sys)
         return;
     }
 
-    RenderLyricsFrame(context, FRAME_WIDTH, FRAME_HEIGHT, position, duration,
-                      &sys->lyrics, StatusMessage(sys, has_media));
+    CGContextScaleCTM(context, RENDER_SCALE, RENDER_SCALE);
+    render_track_t track = {
+        sys->title, sys->artist, sys->album, sys->cover, sys->background
+    };
+    RenderLyricsFrame(context, DESIGN_WIDTH, DESIGN_HEIGHT, position, duration,
+                      &sys->lyrics, &track,
+                      StatusMessage(sys, has_media));
     SaveSnapshot(sys, context, position);
     CGContextRelease(context);
 
@@ -291,6 +367,7 @@ static void Close(vlc_object_t *object)
         vlc_object_release(sys->playlist);
     lyric_doc_clear(&sys->lyrics);
     free(sys->uri);
+    ClearTrackVisuals(sys);
     video_format_Clean(&sys->format);
     free(sys);
 }

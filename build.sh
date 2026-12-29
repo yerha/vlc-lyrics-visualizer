@@ -13,9 +13,11 @@ clang -bundle -fPIC -arch arm64 -mmacosx-version-min=11.0 -O2 \
     -DMODULE_STRING='"lyricsviz"' -D__PLUGIN__ \
     -I"$VLC_INCLUDE" \
     -I"$ROOT/src" \
-    "$ROOT/src/lyricsviz.c" "$ROOT/src/lyrics.c" "$ROOT/src/id3lyrics.c" "$ROOT/src/render.c" \
+    "$ROOT/src/lyricsviz.c" "$ROOT/src/lyrics.c" "$ROOT/src/id3lyrics.c" \
+    "$ROOT/src/artwork.c" "$ROOT/src/render.c" "$ROOT/src/cover.m" \
     -L"$VLC_LIB" -lvlccore \
-    -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework ImageIO \
+    -framework CoreFoundation -framework CoreGraphics -framework CoreText \
+    -framework ImageIO -framework CoreImage -framework Foundation \
     -Wl,-rpath,"$VLC_LIB" \
     -o "$OUTPUT"
 
