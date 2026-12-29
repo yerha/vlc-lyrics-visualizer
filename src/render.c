@@ -11,7 +11,9 @@
 #define FONT_BOLD CFSTR("PingFangSC-Semibold")
 #define FONT_REGULAR CFSTR("PingFangSC-Regular")
 
-static CTLineRef CreateLine(const char *text, CTFontRef font, CGFloat alpha)
+static CFAttributedStringRef CreateAttributedString(const char *text,
+                                                    CTFontRef font,
+                                                    CGFloat alpha)
 {
     CFStringRef string = CFStringCreateWithCString(
         kCFAllocatorDefault, text, kCFStringEncodingUTF8);
@@ -25,11 +27,19 @@ static CTLineRef CreateLine(const char *text, CTFontRef font, CGFloat alpha)
         &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     CFAttributedStringRef attributed = CFAttributedStringCreate(
         kCFAllocatorDefault, string, attributes);
-    CTLineRef line = CTLineCreateWithAttributedString(attributed);
-    CFRelease(attributed);
     CFRelease(attributes);
     CFRelease(color);
     CFRelease(string);
+    return attributed;
+}
+
+static CTLineRef CreateLine(const char *text, CTFontRef font, CGFloat alpha)
+{
+    CFAttributedStringRef attributed = CreateAttributedString(text, font, alpha);
+    if (attributed == NULL)
+        return NULL;
+    CTLineRef line = CTLineCreateWithAttributedString(attributed);
+    CFRelease(attributed);
     return line;
 }
 
@@ -57,8 +67,99 @@ static CTLineRef CreateFittedLine(const char *text, double maximum_width,
     }
     CTFontRef font = CTFontCreateWithName(font_name, minimum, NULL);
     CTLineRef line = CreateLine(text, font, alpha);
+    CGFloat ascent = 0;
+    CGFloat descent = 0;
+    CGFloat leading = 0;
+    double line_width = CTLineGetTypographicBounds(
+        line, &ascent, &descent, &leading);
+    if (line_width > maximum_width)
+    {
+        CTLineRef ellipsis = CreateLine("…", font, alpha);
+        CTLineRef truncated = CTLineCreateTruncatedLine(
+            line, maximum_width, kCTLineTruncationEnd, ellipsis);
+        CFRelease(ellipsis);
+        CFRelease(line);
+        line = truncated;
+    }
     CFRelease(font);
     return line;
+}
+
+static int CreateWrappedTitle(const char *text, double maximum_width,
+                              double preferred, double minimum, CGFloat alpha,
+                              CTLineRef lines[2], double *used_size)
+{
+    if (text == NULL || text[0] == '\0')
+        return 0;
+    CFStringRef string = CFStringCreateWithCString(
+        kCFAllocatorDefault, text, kCFStringEncodingUTF8);
+    if (string == NULL)
+        return 0;
+    CFIndex total_length = CFStringGetLength(string);
+    for (double size = preferred; size >= minimum; size -= 1.0)
+    {
+        CTFontRef font = CTFontCreateWithName(FONT_BOLD, size, NULL);
+        CFAttributedStringRef attributed = CreateAttributedString(text, font, alpha);
+        CTTypesetterRef typesetter = CTTypesetterCreateWithAttributedString(attributed);
+        CFIndex first_length = CTTypesetterSuggestLineBreak(
+            typesetter, 0, maximum_width);
+        bool fits = false;
+        if (first_length >= total_length)
+        {
+            lines[0] = CTTypesetterCreateLine(
+                typesetter, CFRangeMake(0, total_length));
+            lines[1] = NULL;
+            fits = true;
+        }
+        else if (first_length > 0)
+        {
+            CFIndex remaining = total_length - first_length;
+            CFIndex second_length = CTTypesetterSuggestLineBreak(
+                typesetter, first_length, maximum_width);
+            if (second_length >= remaining)
+            {
+                lines[0] = CTTypesetterCreateLine(
+                    typesetter, CFRangeMake(0, first_length));
+                lines[1] = CTTypesetterCreateLine(
+                    typesetter, CFRangeMake(first_length, second_length));
+                fits = true;
+            }
+        }
+        CFRelease(typesetter);
+        CFRelease(attributed);
+        CFRelease(font);
+        if (fits)
+        {
+            *used_size = size;
+            CFRelease(string);
+            return lines[1] == NULL ? 1 : 2;
+        }
+    }
+
+    CTFontRef font = CTFontCreateWithName(FONT_BOLD, minimum, NULL);
+    CFAttributedStringRef attributed = CreateAttributedString(text, font, alpha);
+    CTLineRef full_line = CTLineCreateWithAttributedString(attributed);
+    CGFloat ascent = 0;
+    CGFloat descent = 0;
+    CGFloat leading = 0;
+    double full_width = CTLineGetTypographicBounds(
+        full_line, &ascent, &descent, &leading);
+    if (full_width > maximum_width)
+    {
+        CTLineRef ellipsis = CreateLine("…", font, alpha);
+        lines[0] = CTLineCreateTruncatedLine(
+            full_line, maximum_width, kCTLineTruncationEnd, ellipsis);
+        CFRelease(ellipsis);
+        CFRelease(full_line);
+    }
+    else
+        lines[0] = full_line;
+    lines[1] = NULL;
+    CFRelease(attributed);
+    CFRelease(font);
+    CFRelease(string);
+    *used_size = minimum;
+    return 1;
 }
 
 static void DrawLineAt(CGContextRef context, CTLineRef line, double x,
@@ -242,18 +343,32 @@ static void DrawTrackColumn(CGContextRef context, int width, int height,
     const char *title = track != NULL ? track->title : NULL;
     const char *artist = track != NULL ? track->artist : NULL;
     const char *album = track != NULL ? track->album : NULL;
-    CTLineRef line = CreateFittedLine(title, cover_size, 29, 16,
-                                      FONT_BOLD, 0.96);
-    if (line != NULL)
+    CTLineRef title_lines[2] = { NULL, NULL };
+    double title_size = 0;
+    int title_count = CreateWrappedTitle(title, cover_size, 29, 16, 0.96,
+                                         title_lines, &title_size);
+    double title_center = height - 467.0;
+    double details_shift = 0;
+    double title_spacing = title_size + 4.0;
+    if (title_count == 2)
     {
-        DrawLineAt(context, line, left, height - 467.0, 1.0);
-        CFRelease(line);
+        title_center += title_spacing / 2.0;
+        details_shift = title_spacing;
     }
-    line = CreateFittedLine(artist, cover_size, 20, 12,
-                            FONT_REGULAR, 0.64);
+    for (int i = 0; i < title_count; i++)
+    {
+        if (title_lines[i] == NULL)
+            continue;
+        DrawLineAt(context, title_lines[i], left,
+                   title_center - title_spacing * i, 1.0);
+        CFRelease(title_lines[i]);
+    }
+    CTLineRef line = CreateFittedLine(artist, cover_size, 20, 12,
+                                      FONT_REGULAR, 0.64);
     if (line != NULL)
     {
-        DrawLineAt(context, line, left, height - 507.0, 1.0);
+        DrawLineAt(context, line, left,
+                   height - 507.0 - details_shift, 1.0);
         CFRelease(line);
     }
     if (album != NULL && title != NULL && strcmp(album, title) != 0)
@@ -262,7 +377,8 @@ static void DrawTrackColumn(CGContextRef context, int width, int height,
                                 FONT_REGULAR, 0.40);
         if (line != NULL)
         {
-            DrawLineAt(context, line, left, height - 538.0, 1.0);
+            DrawLineAt(context, line, left,
+                       height - 538.0 - details_shift, 1.0);
             CFRelease(line);
         }
     }
