@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+VLC_APP="${VLC_APP:-/Applications/VLC.app}"
+VLC_LIB="$VLC_APP/Contents/MacOS/lib"
+VLC_INCLUDE="$ROOT/vendor/vlc-3.0.24-include"
+OUTPUT="$ROOT/build/liblyricsviz_plugin.dylib"
+
+mkdir -p "$ROOT/build"
+
+clang -bundle -fPIC -arch arm64 -mmacosx-version-min=11.0 -O2 \
+    -DMODULE_STRING='"lyricsviz"' -D__PLUGIN__ \
+    -I"$VLC_INCLUDE" \
+    -I"$ROOT/src" \
+    "$ROOT/src/lyricsviz.c" "$ROOT/src/lyrics.c" "$ROOT/src/id3lyrics.c" "$ROOT/src/render.c" \
+    -L"$VLC_LIB" -lvlccore \
+    -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework ImageIO \
+    -Wl,-rpath,"$VLC_LIB" \
+    -o "$OUTPUT"
+
+codesign --force --sign - "$OUTPUT"
+echo "$OUTPUT"
