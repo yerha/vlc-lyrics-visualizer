@@ -2,58 +2,84 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-SOURCE_APP="${SOURCE_VLC_APP:-/Applications/VLC.app}"
-MODE="${1:-}"
+APP="${VLC_APP:-/Applications/VLC.app}"
+PLUGIN_DIR="$HOME/Library/Application Support/vlc-lyrics/plugins"
+PLIST="$HOME/Library/LaunchAgents/com.yerha.vlc-lyrics.plugin-path.plist"
+LABEL="com.yerha.vlc-lyrics.plugin-path"
 
-if [ "$MODE" != "test" ] && [ "$MODE" != "system" ]; then
-    echo "用法: $0 test|system" >&2
+if [ $# -gt 0 ]; then
+    echo "用法: $0（无参数）" >&2
     exit 2
 fi
-
-if [ "$MODE" = "test" ]; then
-    TARGET="$ROOT/VLC-Test.app"
-    if [ -d "$ROOT/VLC-Test.app" ] && pgrep -f "$ROOT/VLC-Test.app/Contents/MacOS/VLC" >/dev/null; then
-        echo "请先退出 VLC-Test.app" >&2
-        exit 1
-    fi
-else
-    TARGET="$SOURCE_APP"
-    if pgrep -x VLC >/dev/null; then
-        echo "请先完全退出 VLC" >&2
-        exit 1
-    fi
+if [ ! -x "$APP/Contents/MacOS/VLC" ]; then
+    echo "找不到 VLC: $APP" >&2
+    exit 1
 fi
 
-VERSION="$(defaults read "$TARGET/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || true)"
+VERSION="$(defaults read "$APP/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null || true)"
 if [ "$VERSION" != "3.0.24" ]; then
     echo "此插件只针对 VLC 3.0.24，当前是: $VERSION" >&2
     exit 1
 fi
-if ! lipo -archs "$TARGET/Contents/MacOS/VLC" | grep -qw arm64; then
+ARCHS="$(lipo -archs "$APP/Contents/MacOS/VLC")"
+case " $ARCHS " in
+    *" arm64 "*) ;;
+    *)
     echo "此插件只针对 Apple Silicon (arm64)" >&2
+    exit 1
+    ;;
+esac
+if ! codesign --verify --deep --strict "$APP" 2>/dev/null; then
+    echo "当前 VLC.app 的签名不完整。请先用 brew reinstall --cask vlc 恢复官方版本。" >&2
+    exit 1
+fi
+SIGNATURE="$(codesign -dv --verbose=2 "$APP" 2>&1 || true)"
+case "$SIGNATURE" in
+    *"Authority=Developer ID Application: VideoLAN"*) ;;
+    *)
+    echo "当前 VLC.app 不是 VideoLAN 官方签名版本。请先用 brew reinstall --cask vlc 恢复。" >&2
+    exit 1
+    ;;
+esac
+if [ -f "$APP/Contents/MacOS/plugins/liblyricsviz_plugin.dylib" ]; then
+    echo "检测到旧版插件装在 VLC.app 内。请先用 brew reinstall --cask vlc 恢复官方版本。" >&2
     exit 1
 fi
 
-VLC_APP="$SOURCE_APP" "$ROOT/build.sh"
+VLC_APP="$APP" "$ROOT/build.sh"
 
-if [ "$MODE" = "test" ]; then
-    rm -rf "$ROOT/VLC-Test.app"
-    ditto "$SOURCE_APP" "$ROOT/VLC-Test.app"
-else
-    mkdir -p "$ROOT/backup"
-    if [ ! -d "$ROOT/backup/VLC-original.app" ]; then
-        ditto "$SOURCE_APP" "$ROOT/backup/VLC-original.app"
-    fi
+mkdir -p "$PLUGIN_DIR" "$HOME/Library/LaunchAgents"
+cp "$ROOT/build/liblyricsviz_plugin.dylib" "$PLUGIN_DIR/liblyricsviz_plugin.dylib"
+
+cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>$LABEL</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/launchctl</string>
+        <string>setenv</string>
+        <string>VLC_PLUGIN_PATH</string>
+        <string>$PLUGIN_DIR</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>LimitLoadToSessionType</key>
+    <string>Aqua</string>
+</dict>
+</plist>
+EOF
+plutil -lint "$PLIST" >/dev/null
+launchctl setenv VLC_PLUGIN_PATH "$PLUGIN_DIR"
+if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+    launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
 fi
+launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
-PLUGIN="$TARGET/Contents/MacOS/plugins/liblyricsviz_plugin.dylib"
-cp "$ROOT/build/liblyricsviz_plugin.dylib" "$PLUGIN"
-rm -f "$TARGET/Contents/MacOS/plugins/plugins.dat"
-codesign --force --sign - "$PLUGIN"
-CORE="$TARGET/Contents/MacOS/lib/libvlccore.9.dylib"
-cp "$ROOT/prebuilt/libvlccore.9.dylib" "$CORE"
-codesign --force --sign - "$CORE"
-codesign --force --sign - --preserve-metadata=entitlements "$TARGET"
-codesign --verify --deep --strict "$TARGET"
-
-echo "已安装 FLAC / MP3 Lyrics 插件及菜单补丁到: $TARGET"
+echo "插件已安装到: $PLUGIN_DIR"
+echo "已设置 VLC_PLUGIN_PATH；VLC.app 本身没有被修改。"
+echo "如果 VLC 正在运行，请完全退出后重新打开。"
+echo "然后在 VLC 偏好设置 → 音频 → 可视化里选择 FLAC / MP3 Lyrics。"
