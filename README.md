@@ -25,6 +25,8 @@ cd ~/dev/vlc-lyrics-visualizer
 - 创建 LaunchAgent，让以后通过 Finder 启动 VLC 时也带上 `VLC_PLUGIN_PATH`
 - 在当前登录会话设置同一个环境变量
 
+运行 `./install.sh` 前请先完全退出 VLC。插件一旦被 VLC 加载，文件就是它的可签名代码映射；在运行中覆盖这个 dylib 会让 macOS 以代码签名失效终止 VLC。脚本现在会在检测到 VLC 正在运行时直接拒绝安装，并把插件构建产物以临时文件原子替换。
+
 完全退出 VLC 再打开，然后进入：
 
 **`VLC → 偏好设置 → 音频 → 可视化`**，选择 **FLAC / MP3 Lyrics**。

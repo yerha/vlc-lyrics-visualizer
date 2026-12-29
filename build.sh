@@ -6,6 +6,8 @@ VLC_APP="${VLC_APP:-/Applications/VLC.app}"
 VLC_LIB="$VLC_APP/Contents/MacOS/lib"
 VLC_INCLUDE="$ROOT/vendor/vlc-3.0.24-include"
 OUTPUT="$ROOT/build/liblyricsviz_plugin.dylib"
+TEMP="$OUTPUT.tmp"
+trap 'rm -f "$TEMP"' EXIT
 
 mkdir -p "$ROOT/build"
 
@@ -19,7 +21,9 @@ clang -bundle -fPIC -arch arm64 -mmacosx-version-min=11.0 -O2 \
     -framework CoreFoundation -framework CoreGraphics -framework CoreText \
     -framework ImageIO -framework CoreImage -framework Foundation \
     -Wl,-rpath,"$VLC_LIB" \
-    -o "$OUTPUT"
+    -o "$TEMP"
 
-codesign --force --sign - "$OUTPUT"
+codesign --force --sign - "$TEMP"
+mv -f "$TEMP" "$OUTPUT"
+trap - EXIT
 echo "$OUTPUT"

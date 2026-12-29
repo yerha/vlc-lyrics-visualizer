@@ -11,6 +11,10 @@ if [ $# -gt 0 ]; then
     echo "用法: $0（无参数）" >&2
     exit 2
 fi
+if pgrep -x VLC >/dev/null 2>&1; then
+    echo "VLC 正在运行。请先完全退出 VLC；运行时不能覆盖它已加载的插件文件。" >&2
+    exit 1
+fi
 if [ ! -x "$APP/Contents/MacOS/VLC" ]; then
     echo "找不到 VLC: $APP" >&2
     exit 1
@@ -49,7 +53,9 @@ fi
 VLC_APP="$APP" "$ROOT/build.sh"
 
 mkdir -p "$PLUGIN_DIR" "$HOME/Library/LaunchAgents"
-cp "$ROOT/build/liblyricsviz_plugin.dylib" "$PLUGIN_DIR/liblyricsviz_plugin.dylib"
+PLUGIN_NEW="$PLUGIN_DIR/liblyricsviz_plugin.dylib.new"
+cp "$ROOT/build/liblyricsviz_plugin.dylib" "$PLUGIN_NEW"
+mv -f "$PLUGIN_NEW" "$PLUGIN_DIR/liblyricsviz_plugin.dylib"
 
 cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
