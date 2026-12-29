@@ -350,19 +350,22 @@ static void DrawLyrics(CGContextRef context, int width, int height,
 
     if (current < 0)
     {
-        const double sizes[] = { 38.0, 31.0, 27.0, 23.0 };
-        const double alphas[] = { 0.50, 0.34, 0.23, 0.14 };
-        const double offsets[] = { 0.0, -78.0, -137.0, -185.0 };
-        for (long index = 0; index < 4 && (size_t)index < doc->count; index++)
+        for (long index = 0; index <= 6 && (size_t)index < doc->count; index++)
         {
             const char *text = doc->lines[index].text;
             if (text[0] == '\0')
                 continue;
+            lyric_slot_t slot = index == 0
+                ? (lyric_slot_t){ 0.0, 38.0, 18.0, 0.50 }
+                : LyricSlot((double)index);
+            if (slot.alpha < 0.002)
+                continue;
             CTLineRef line = CreateFittedLine(text, maximum_width,
-                sizes[index], 18, FONT_REGULAR, alphas[index]);
+                                              slot.size, slot.minimum,
+                                              FONT_REGULAR, slot.alpha);
             if (line == NULL)
                 continue;
-            DrawLineAt(context, line, left, center_y + offsets[index], 1.0);
+            DrawLineAt(context, line, left, center_y + slot.offset, 1.0);
             CFRelease(line);
         }
         return;

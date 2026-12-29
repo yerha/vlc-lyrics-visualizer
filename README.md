@@ -25,7 +25,7 @@ cd ~/dev/vlc-lyrics-visualizer
 - 创建 LaunchAgent，让以后通过 Finder 启动 VLC 时也带上 `VLC_PLUGIN_PATH`
 - 在当前登录会话设置同一个环境变量
 
-运行 `./install.sh` 前请先完全退出 VLC。插件一旦被 VLC 加载，文件就是它的可签名代码映射；在运行中覆盖这个 dylib 会让 macOS 以代码签名失效终止 VLC。脚本现在会在检测到 VLC 正在运行时直接拒绝安装，并把插件构建产物以临时文件原子替换。
+构建产物会先写到临时文件再原子替换，所以 VLC 运行中也可以执行 `./install.sh`；当前进程继续用旧插件，重新打开 VLC 后才加载新插件。不要用 `cp` 之类的方式直接覆盖正在加载的 dylib，那会让 macOS 以代码签名失效终止 VLC。
 
 完全退出 VLC 再打开，然后进入：
 

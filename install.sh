@@ -11,10 +11,6 @@ if [ $# -gt 0 ]; then
     echo "用法: $0（无参数）" >&2
     exit 2
 fi
-if pgrep -x VLC >/dev/null 2>&1; then
-    echo "VLC 正在运行。请先完全退出 VLC；运行时不能覆盖它已加载的插件文件。" >&2
-    exit 1
-fi
 if [ ! -x "$APP/Contents/MacOS/VLC" ]; then
     echo "找不到 VLC: $APP" >&2
     exit 1
@@ -87,5 +83,7 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
 echo "插件已安装到: $PLUGIN_DIR"
 echo "已设置 VLC_PLUGIN_PATH；VLC.app 本身没有被修改。"
-echo "如果 VLC 正在运行，请完全退出后重新打开。"
+if pgrep -x VLC >/dev/null 2>&1; then
+    echo "VLC 正在运行；当前进程继续用旧插件，重新打开后加载新插件。"
+fi
 echo "然后在 VLC 偏好设置 → 音频 → 可视化里选择 FLAC / MP3 Lyrics。"
