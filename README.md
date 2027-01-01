@@ -36,6 +36,10 @@ cd ~/dev/vlc-lyrics-visualizer
 
 **`VLC → 偏好设置 → 音频 → 可视化`**，选择 **FLAC / MP3 Lyrics**。
 
+选中 FLAC / MP3 Lyrics 后，插件会检查当前输入：有视频轨时不创建歌词画面，纯音频才显示，因此观看视频时不需要切换到“禁用”。
+
+“自动”表示由 VLC 从优先级大于 0 的可视化模块中挑选。VLC 3.0.24 的内置可视化模块（如 Goom、libvisual）与本插件的优先级都是 0，所以“自动”不会显示任何可视化，音频也一样。请明确选择 FLAC / MP3 Lyrics；需要看视频且不显示歌词时，也可以保持选择插件。
+
 设置里的可视化下拉框会动态枚举插件，所以不需要改 VLC 核心。VLC 3.0.24 的 macOS 版把 `音频 → 可视化` 子菜单写死了，因此**该子菜单不会出现这一项**。若想从命令行或配置文件直接启用，可使用 `audio-visual=lyricsviz`，或者退出 VLC 后运行 `./set-preference.sh`。
 
 Homebrew 安装的官方 VLC 仍然由 Homebrew 管理。以后执行 `brew upgrade --cask vlc` 或重装 VLC，app 会更新为新的官方版本，用户目录里的插件和环境变量仍会保留；若新版改变插件 ABI，需要重新构建插件。
@@ -47,6 +51,7 @@ Homebrew 安装的官方 VLC 仍然由 Homebrew 管理。以后执行 `brew upgr
 - 读取了测试 FLAC 的 27 行歌词和 MP3 的 69 行 `USLT` 歌词，按各自时间戳切行。
 - 从 FLAC 的 `PICTURE` 和 MP3 的 `APIC` 帧读取专辑封面；无封面时左栏使用深色占位图。
 - 画面按 2560×1440 渲染后交给 VLC 显示，界面按 1280×720 的布局坐标绘制。
+- 纯音频输入创建歌词画面；带视频轨的输入不创建歌词输出；连续播放“音频 → 视频 → 音频”时切换正常。
 
 当前版本解析带 LRC 时间标签的文本：FLAC 读取 Vorbis Comment 的 `LYRICS`、`SYNCEDLYRICS`、`UNSYNCEDLYRICS`；MP3 读取 ID3v2.3/2.4 的 `USLT` 或 `TXXX:LYRICS`。纯文本歌词、MP3 `SYLT`、侧挂 `.lrc` 文件均未支持。歌词行到点直接切换，不做滚动动画。
 

@@ -12,6 +12,7 @@
 #include <vlc_playlist.h>
 #include <vlc_input.h>
 #include <vlc_input_item.h>
+#include <vlc_es.h>
 #include <vlc_url.h>
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -57,6 +58,15 @@ typedef struct filter_sys_t
 
 static block_t *Process(filter_t *filter, block_t *block);
 
+static void ReleaseVout(filter_t *filter, filter_sys_t *sys)
+{
+    if (sys->vout != NULL)
+    {
+        aout_filter_RequestVout(filter, sys->vout, NULL);
+        sys->vout = NULL;
+    }
+}
+
 static playlist_t *FindPlaylist(filter_t *filter)
 {
     playlist_t *playlist = NULL;
@@ -75,6 +85,31 @@ static playlist_t *FindPlaylist(filter_t *filter)
     }
     vlc_list_release(children);
     return playlist;
+}
+
+static bool CurrentInputHasVideo(playlist_t *playlist)
+{
+    input_thread_t *input = playlist_CurrentInput(playlist);
+    if (input == NULL)
+        return false;
+
+    input_item_t *item = input_GetItem(input);
+    bool has_video = false;
+    if (item != NULL)
+    {
+        vlc_mutex_lock(&item->lock);
+        for (int i = 0; i < item->i_es; i++)
+        {
+            if (item->es[i] != NULL && item->es[i]->i_cat == VIDEO_ES)
+            {
+                has_video = true;
+                break;
+            }
+        }
+        vlc_mutex_unlock(&item->lock);
+    }
+    vlc_object_release(input);
+    return has_video;
 }
 
 static bool ReadCurrentPlayback(playlist_t *playlist, char **uri,
@@ -246,6 +281,14 @@ static void SaveSnapshot(filter_sys_t *sys, CGContextRef context, double positio
 
 static void DrawFrame(filter_t *filter, filter_sys_t *sys)
 {
+    if (sys->vout == NULL)
+        return;
+    if (CurrentInputHasVideo(sys->playlist))
+    {
+        ReleaseVout(filter, sys);
+        return;
+    }
+
     char *uri = NULL;
     double position = 0.0;
     double duration = 0.0;
@@ -340,20 +383,26 @@ static int Open(vlc_object_t *object)
     sys->format.i_sar_num = sys->format.i_sar_den = 1;
     sys->format.b_color_range_full = true;
 
-    sys->vout = aout_filter_RequestVout(filter, NULL, &sys->format);
-    if (sys->vout == NULL)
+    if (!CurrentInputHasVideo(sys->playlist))
     {
-        msg_Err(filter, "Lyrics: cannot create video output");
-        vlc_object_release(sys->playlist);
-        video_format_Clean(&sys->format);
-        free(sys);
-        return VLC_EGENERIC;
+        sys->vout = aout_filter_RequestVout(filter, NULL, &sys->format);
+        if (sys->vout == NULL)
+        {
+            msg_Err(filter, "Lyrics: cannot create video output");
+            vlc_object_release(sys->playlist);
+            video_format_Clean(&sys->format);
+            free(sys);
+            return VLC_EGENERIC;
+        }
     }
 
     filter->fmt_in.audio.i_format = VLC_CODEC_FL32;
     filter->fmt_out.audio = filter->fmt_in.audio;
     filter->pf_audio_filter = Process;
-    msg_Info(filter, "Lyrics visualizer loaded");
+    if (sys->vout != NULL)
+        msg_Info(filter, "Lyrics visualizer loaded");
+    else
+        msg_Info(filter, "Lyrics: skipping visualization for video input");
     return VLC_SUCCESS;
 }
 
@@ -361,8 +410,7 @@ static void Close(vlc_object_t *object)
 {
     filter_t *filter = (filter_t *)object;
     filter_sys_t *sys = filter->p_sys;
-    if (sys->vout != NULL)
-        aout_filter_RequestVout(filter, sys->vout, NULL);
+    ReleaseVout(filter, sys);
     if (sys->playlist != NULL)
         vlc_object_release(sys->playlist);
     lyric_doc_clear(&sys->lyrics);
