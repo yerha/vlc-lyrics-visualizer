@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP="${VLC_APP:-/Applications/VLC.app}"
 PLUGIN_DIR="$HOME/Library/Application Support/vlc-lyrics/plugins"
+PACKAGED_PLUGINS="$APP/Contents/MacOS/plugins"
+PLUGIN_PATH="$PLUGIN_DIR:$PACKAGED_PLUGINS"
 PLIST="$HOME/Library/LaunchAgents/com.yerha.vlc-lyrics.plugin-path.plist"
 LABEL="com.yerha.vlc-lyrics.plugin-path"
 
@@ -65,7 +67,7 @@ cat > "$PLIST" <<EOF
         <string>/bin/launchctl</string>
         <string>setenv</string>
         <string>VLC_PLUGIN_PATH</string>
-        <string>$PLUGIN_DIR</string>
+        <string>$PLUGIN_PATH</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
@@ -75,15 +77,16 @@ cat > "$PLIST" <<EOF
 </plist>
 EOF
 plutil -lint "$PLIST" >/dev/null
-launchctl setenv VLC_PLUGIN_PATH "$PLUGIN_DIR"
+launchctl setenv VLC_PLUGIN_PATH "$PLUGIN_PATH"
 if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
     launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
 fi
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
 echo "插件已安装到: $PLUGIN_DIR"
-echo "已设置 VLC_PLUGIN_PATH；VLC.app 本身没有被修改。"
+echo "已设置 VLC_PLUGIN_PATH，并保留 VLC.app 自带的插件目录；VLC.app 本身没有被修改。"
 if pgrep -x VLC >/dev/null 2>&1; then
     echo "VLC 正在运行；当前进程继续用旧插件，重新打开后加载新插件。"
 fi
+echo "如果 Python 程序已经打开，请重新启动它，让新环境变量生效。"
 echo "然后在 VLC 偏好设置 → 音频 → 可视化里选择 FLAC / MP3 Lyrics。"

@@ -25,7 +25,10 @@ cd ~/dev/vlc-lyrics-visualizer
 
 - 把插件放到 `~/Library/Application Support/vlc-lyrics/plugins/`
 - 创建 LaunchAgent，让以后通过 Finder 启动 VLC 时也带上 `VLC_PLUGIN_PATH`
+- 把 `VLC_PLUGIN_PATH` 设为“用户插件目录:VLC.app 自带插件目录”，两者缺一不可
 - 在当前登录会话设置同一个环境变量
+
+`VLC_PLUGIN_PATH` 只指向用户插件目录时，python-vlc 不会再把 `/Applications/VLC.app/Contents/MacOS/plugins` 加进搜索路径，进程内所有 VLC 模块都会找不到，播放媒体会立刻进入 `Ended`。安装脚本会同时保留 VLC.app 自带的插件目录，避免影响依赖 python-vlc 的程序。修改环境变量后，已经启动的终端或 Python 程序需要重新打开才能取得新值。
 
 构建产物会先写到临时文件再原子替换，所以 VLC 运行中也可以执行 `./install.sh`；当前进程继续用旧插件，重新打开 VLC 后才加载新插件。不要用 `cp` 之类的方式直接覆盖正在加载的 dylib，那会让 macOS 以代码签名失效终止 VLC。
 
